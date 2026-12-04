@@ -113,10 +113,10 @@ hardware_interface::CallbackReturn DynamixelHardware::on_init(
   }
 
   // Add new parameter for torque initialization
-  bool disable_torque_at_init = false;
+  disable_torque_at_init_ = false;
   if (info_.hardware_parameters.find("disable_torque_at_init") != info_.hardware_parameters.end()) {
-    disable_torque_at_init = info_.hardware_parameters.at("disable_torque_at_init") == "true";
-    if (disable_torque_at_init) {
+    disable_torque_at_init_ = info_.hardware_parameters.at("disable_torque_at_init") == "true";
+    if (disable_torque_at_init_) {
       RCLCPP_INFO(
         logger_,
         "Torque will be disabled during initialization if it is enabled at initialization.");
@@ -244,7 +244,7 @@ hardware_interface::CallbackReturn DynamixelHardware::on_init(
 
     if (type == "dxl" || type == "virtual_dxl") {
       std::vector<std::pair<uint8_t, uint8_t>> single_pair = {{comm_id, id}};
-      if (dxl_comm_->InitTorqueStates(single_pair, disable_torque_at_init) != DxlError::OK) {
+      if (dxl_comm_->InitTorqueStates(single_pair, disable_torque_at_init_) != DxlError::OK) {
         RCLCPP_ERROR_STREAM(
           logger_,
           "[comm_id:" << static_cast<int>(comm_id) <<
@@ -362,6 +362,10 @@ hardware_interface::CallbackReturn DynamixelHardware::on_init(
   dxl_state_msg_.id.resize(num_of_pub_data);
   dxl_state_msg_.dxl_hw_state.resize(num_of_pub_data);
   dxl_state_msg_.torque_state.resize(num_of_pub_data);
+  dxl_state_msg_.present_temperature.resize(num_of_pub_data);
+  dxl_state_msg_.present_input_voltage.resize(num_of_pub_data);
+  dxl_state_msg_.present_current.resize(num_of_pub_data);
+  dxl_state_msg_.present_load.resize(num_of_pub_data);
 
   using namespace std::placeholders;
 
@@ -574,7 +578,7 @@ hardware_interface::CallbackReturn DynamixelHardware::start()
 
   dxl_comm_->WriteMultiDxlData();
 
-  if (torque_enabled_comm_id_id_.size() > 0) {
+  if (torque_enabled_comm_id_id_.size() > 0 && !disable_torque_at_init_) {
     RCLCPP_INFO_STREAM(logger_, "Enabling torque for Dynamixels");
     for (int i = 0; i < 10; i++) {
       if (dxl_comm_->DynamixelEnable(torque_enabled_comm_id_id_) == DxlError::OK) {
@@ -648,15 +652,33 @@ hardware_interface::return_type DynamixelHardware::read(
   if (dxl_state_pub_uni_ptr_) {
     dxl_state_msg_.header.stamp = this->now();
     dxl_state_msg_.comm_state = dxl_comm_err_;
+    const auto& dxl_torque_state = dxl_comm_->GetDxlTorqueState();
     for (auto it : hdl_trans_states_) {
       dxl_state_msg_.id.at(index) = it.id;
       dxl_state_msg_.dxl_hw_state.at(index) = dxl_hw_err_[it.id];
-      auto ts_it = dxl_torque_state_.find({it.comm_id, it.id});
-      bool ts = (ts_it != dxl_torque_state_.end()) ? ts_it->second : false;
+      auto ts_it = dxl_torque_state.find({it.comm_id, it.id});
+      bool ts = (ts_it != dxl_torque_state.end()) ? ts_it->second : false;
       dxl_state_msg_.torque_state.at(index) = ts;
-      index++;
+      for (size_t i = 0; i < it.interface_name_vec.size(); i++)
+      {
+        const std::string &interface_name = it.interface_name_vec.at(i);
+        double value = *it.value_ptr_vec.at(i);
+        if (interface_name == "Present Temperature"){
+          dxl_state_msg_.present_temperature.at(index) = static_cast<int16_t>(value);
+        }
+        else if (interface_name == "Present Input Voltage"){
+          dxl_state_msg_.present_input_voltage.at(index) = static_cast<int16_t>(value * 10.0);
+        }
+        else if (interface_name == "Present Current"){
+          dxl_state_msg_.present_current.at(index) = static_cast<int16_t>(value);
+        }
+        else if (interface_name == "Present Load"){
+          dxl_state_msg_.present_load.at(index) = static_cast<int16_t>(value);
+        }
+      }
+      index++; 
     }
-    dxl_state_pub_uni_ptr_->try_publish(dxl_state_msg_);
+    dxl_state_pub_uni_ptr_->tryPublish(dxl_state_msg_);
   }
 
   if (rclcpp::ok()) {
