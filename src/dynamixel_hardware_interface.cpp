@@ -141,7 +141,7 @@ hardware_interface::CallbackReturn DynamixelHardware::on_init(
   std::string dxl_model_folder = info_.hardware_parameters["dynamixel_model_folder"];
   dxl_comm_ = std::unique_ptr<Dynamixel>(
     new Dynamixel(
-      (ament_index_cpp::get_package_share_directory("dynamixel_hardware_interface") +
+      (ament_index_cpp::get_package_share_path("dynamixel_hardware_interface").string() +
       dxl_model_folder).c_str()));
 
   RCLCPP_INFO_STREAM(logger_, "$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$");
@@ -411,6 +411,8 @@ hardware_interface::CallbackReturn DynamixelHardware::on_init(
     str_set_dxl_torque_srv_name,
     std::bind(&DynamixelHardware::set_dxl_torque_srv_callback, this, _1, _2));
 
+  executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+  executor_->add_node(this->get_node_base_interface());
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
@@ -678,11 +680,11 @@ hardware_interface::return_type DynamixelHardware::read(
       }
       index++; 
     }
-    dxl_state_pub_uni_ptr_->tryPublish(dxl_state_msg_);
+    dxl_state_pub_uni_ptr_->try_publish(dxl_state_msg_);
   }
 
-  if (rclcpp::ok()) {
-    rclcpp::spin_some(this->get_node_base_interface());
+  if (rclcpp::ok() && executor_) {
+    executor_->spin_some();
   }
   return hardware_interface::return_type::OK;
 }

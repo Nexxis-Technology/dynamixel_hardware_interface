@@ -26,7 +26,7 @@
 #include <utility>
 
 #include "rclcpp/rclcpp.hpp"
-#include "ament_index_cpp/get_package_share_directory.hpp"
+#include "ament_index_cpp/get_package_share_path.hpp"
 
 #include "hardware_interface/handle.hpp"
 #include "hardware_interface/hardware_info.hpp"
@@ -43,7 +43,6 @@
 #include "dynamixel_interfaces/srv/reboot_dxl.hpp"
 
 #include "realtime_tools/realtime_publisher.hpp"
-#include "realtime_tools/realtime_buffer.hpp"
 
 #include "std_srvs/srv/set_bool.hpp"
 
@@ -174,6 +173,7 @@ public:
 
 private:
   ///// ros
+  rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_;
   rclcpp::Logger logger_;
   rclcpp::Clock clock_;
 
